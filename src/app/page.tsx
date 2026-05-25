@@ -1,10 +1,11 @@
 "use client"
 
-import { FormEvent, SelectHTMLAttributes, useEffect, useMemo, useState } from "react"
+import { FormEvent, useEffect, useMemo, useState } from "react"
 import {
   ArrowDownRight,
   ArrowUpRight,
   CalendarDays,
+  ChevronDown,
   Car,
   CircleDollarSign,
   Clapperboard,
@@ -25,6 +26,7 @@ import {
 
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { Calendar } from "@/components/ui/calendar"
 import {
   Card,
   CardAction,
@@ -43,7 +45,15 @@ import {
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Progress } from "@/components/ui/progress"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
 import {
   Table,
@@ -102,16 +112,56 @@ const emptyTransactionForm: TransactionFormState = {
   note: "",
 }
 
-function NativeSelect({ className, ...props }: SelectHTMLAttributes<HTMLSelectElement>) {
+function OptionSelect({
+  value,
+  onValueChange,
+  options,
+  id,
+  className,
+}: {
+  value: string
+  onValueChange: (value: string) => void
+  options: { value: string; label: string }[]
+  id?: string
+  className?: string
+}) {
   return (
-    <select
-      className={cn(
-        "h-8 w-full rounded-lg border border-input bg-background px-2.5 text-sm outline-none transition-colors focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30",
-        className
-      )}
-      {...props}
-    />
+    <Select value={value} onValueChange={onValueChange}>
+      <SelectTrigger id={id} className={cn("w-full", className)}>
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent
+        position="popper"
+        align="start"
+        sideOffset={4}
+        className="z-[100] max-h-60 min-w-[var(--radix-select-trigger-width)]"
+      >
+        {options.map((option) => (
+          <SelectItem key={option.value} value={option.value}>
+            {option.label}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
   )
+}
+
+function parseLocalDate(value: string) {
+  const [year, month, day] = value.split("-").map(Number)
+
+  if (!year || !month || !day) {
+    return undefined
+  }
+
+  return new Date(year, month - 1, day)
+}
+
+function formatLocalDate(date: Date) {
+  const year = date.getFullYear()
+  const month = String(date.getMonth() + 1).padStart(2, "0")
+  const day = String(date.getDate()).padStart(2, "0")
+
+  return `${year}-${month}-${day}`
 }
 
 function CategoryIcon({ category }: { category: Category }) {
@@ -144,6 +194,7 @@ export default function Home() {
   const [typeFilter, setTypeFilter] = useState<"all" | TransactionType>("all")
   const [categoryFilter, setCategoryFilter] = useState("all")
   const [transactionDialogOpen, setTransactionDialogOpen] = useState(false)
+  const [datePickerOpen, setDatePickerOpen] = useState(false)
   const [editingTransaction, setEditingTransaction] = useState<Transaction | null>(null)
   const [transactionForm, setTransactionForm] =
     useState<TransactionFormState>(emptyTransactionForm)
@@ -219,6 +270,7 @@ export default function Home() {
       type,
       categoryId: type === "income" ? "income" : "food",
     })
+    setDatePickerOpen(false)
     setTransactionDialogOpen(true)
   }
 
@@ -231,6 +283,7 @@ export default function Home() {
       categoryId: transaction.categoryId,
       note: transaction.note,
     })
+    setDatePickerOpen(false)
     setTransactionDialogOpen(true)
   }
 
@@ -424,25 +477,28 @@ export default function Home() {
               </CardHeader>
               <CardContent className="space-y-4">
                 <div className="grid gap-2 sm:grid-cols-[145px_145px_1fr_auto]">
-                  <NativeSelect
+                  <OptionSelect
+                    className="w-[145px]"
                     value={typeFilter}
-                    onChange={(event) => setTypeFilter(event.target.value as "all" | TransactionType)}
-                  >
-                    <option value="all">All types</option>
-                    <option value="income">Income</option>
-                    <option value="expense">Expense</option>
-                  </NativeSelect>
-                  <NativeSelect
+                    onValueChange={(value) => setTypeFilter(value as "all" | TransactionType)}
+                    options={[
+                      { value: "all", label: "All types" },
+                      { value: "income", label: "Income" },
+                      { value: "expense", label: "Expense" },
+                    ]}
+                  />
+                  <OptionSelect
+                    className="w-[145px]"
                     value={categoryFilter}
-                    onChange={(event) => setCategoryFilter(event.target.value)}
-                  >
-                    <option value="all">All categories</option>
-                    {categories.map((category) => (
-                      <option key={category.id} value={category.id}>
-                        {category.name}
-                      </option>
-                    ))}
-                  </NativeSelect>
+                    onValueChange={setCategoryFilter}
+                    options={[
+                      { value: "all", label: "All categories" },
+                      ...categories.map((category) => ({
+                        value: category.id,
+                        label: category.name,
+                      })),
+                    ]}
+                  />
                   <div className="flex items-center gap-2 rounded-lg border px-2 text-sm text-muted-foreground">
                     <Search className="size-4" />
                     <span>{filteredTransactions.length} matching records</span>
@@ -488,19 +544,17 @@ export default function Home() {
                 <form className="space-y-3" onSubmit={saveBudget}>
                   <div className="space-y-1.5">
                     <Label htmlFor="budget-category">Category</Label>
-                    <NativeSelect
+                    <OptionSelect
                       id="budget-category"
                       value={budgetForm.categoryId}
-                      onChange={(event) =>
-                        setBudgetForm((form) => ({ ...form, categoryId: event.target.value }))
+                      onValueChange={(categoryId) =>
+                        setBudgetForm((form) => ({ ...form, categoryId }))
                       }
-                    >
-                      {expenseCategories.map((category) => (
-                        <option key={category.id} value={category.id}>
-                          {category.name}
-                        </option>
-                      ))}
-                    </NativeSelect>
+                      options={expenseCategories.map((category) => ({
+                        value: category.id,
+                        label: category.name,
+                      }))}
+                    />
                   </div>
                   <div className="space-y-1.5">
                     <Label htmlFor="budget-limit">Limit</Label>
@@ -577,15 +631,16 @@ export default function Home() {
                 <div className="grid gap-2 sm:grid-cols-2">
                   <div className="space-y-1.5">
                     <Label htmlFor="theme">Theme</Label>
-                    <NativeSelect
+                    <OptionSelect
                       id="theme"
                       value={settings.theme}
-                      onChange={(event) => setTheme(event.target.value as typeof settings.theme)}
-                    >
-                      <option value="light">Light</option>
-                      <option value="dark">Dark</option>
-                      <option value="system">System</option>
-                    </NativeSelect>
+                      onValueChange={(value) => setTheme(value as typeof settings.theme)}
+                      options={[
+                        { value: "light", label: "Light" },
+                        { value: "dark", label: "Dark" },
+                        { value: "system", label: "System" },
+                      ]}
+                    />
                   </div>
                   <div className="space-y-1.5">
                     <Label htmlFor="currency">Currency</Label>
@@ -631,23 +686,44 @@ export default function Home() {
             <div className="grid gap-3 py-4 sm:grid-cols-2">
               <div className="space-y-1.5">
                 <Label htmlFor="transaction-date">Date</Label>
-                <Input
-                  id="transaction-date"
-                  required
-                  type="date"
-                  value={transactionForm.date}
-                  onChange={(event) =>
-                    setTransactionForm((form) => ({ ...form, date: event.target.value }))
-                  }
-                />
+                <Popover open={datePickerOpen} onOpenChange={setDatePickerOpen}>
+                  <PopoverTrigger asChild>
+                    <Button
+                      id="transaction-date"
+                      type="button"
+                      variant="outline"
+                      className="w-full justify-between font-normal"
+                    >
+                      {transactionForm.date}
+                      <ChevronDown className="size-4 opacity-50" />
+                    </Button>
+                  </PopoverTrigger>
+                  <PopoverContent className="w-auto p-0" align="start">
+                    <Calendar
+                      mode="single"
+                      selected={parseLocalDate(transactionForm.date)}
+                      onSelect={(date) => {
+                        if (!date) {
+                          return
+                        }
+
+                        setTransactionForm((form) => ({
+                          ...form,
+                          date: formatLocalDate(date),
+                        }))
+                        setDatePickerOpen(false)
+                      }}
+                    />
+                  </PopoverContent>
+                </Popover>
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="transaction-type">Type</Label>
-                <NativeSelect
+                <OptionSelect
                   id="transaction-type"
                   value={transactionForm.type}
-                  onChange={(event) => {
-                    const type = event.target.value as TransactionType
+                  onValueChange={(value) => {
+                    const type = value as TransactionType
 
                     setTransactionForm((form) => ({
                       ...form,
@@ -655,10 +731,11 @@ export default function Home() {
                       categoryId: type === "income" ? "income" : "food",
                     }))
                   }}
-                >
-                  <option value="income">Income</option>
-                  <option value="expense">Expense</option>
-                </NativeSelect>
+                  options={[
+                    { value: "income", label: "Income" },
+                    { value: "expense", label: "Expense" },
+                  ]}
+                />
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="transaction-amount">Amount</Label>
@@ -676,21 +753,19 @@ export default function Home() {
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="transaction-category">Category</Label>
-                <NativeSelect
+                <OptionSelect
                   id="transaction-category"
                   value={transactionForm.categoryId}
-                  onChange={(event) =>
-                    setTransactionForm((form) => ({ ...form, categoryId: event.target.value }))
+                  onValueChange={(categoryId) =>
+                    setTransactionForm((form) => ({ ...form, categoryId }))
                   }
-                >
-                  {categories
+                  options={categories
                     .filter((category) => category.type === transactionForm.type)
-                    .map((category) => (
-                      <option key={category.id} value={category.id}>
-                        {category.name}
-                      </option>
-                    ))}
-                </NativeSelect>
+                    .map((category) => ({
+                      value: category.id,
+                      label: category.name,
+                    }))}
+                />
               </div>
               <div className="space-y-1.5 sm:col-span-2">
                 <Label htmlFor="transaction-note">Note</Label>
